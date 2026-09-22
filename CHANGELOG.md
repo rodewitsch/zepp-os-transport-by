@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file. See [standa
 ### Bug Fixes
 
 * **i18n:** define the missing readSetting helper in the side service ([e42d9cc](https://github.com/rodewitsch/zepp-os-transport-by/commit/e42d9cc81970b6b74f7a2dd9aad9d843f0fe8794))
+* **sync:** stop the watch from overwriting favourites added on the phone ([ec1d39c](https://github.com/rodewitsch/zepp-os-transport-by/commit/ec1d39c4a17eccc4979b073a3f7224ec9332d0e5))
 
 ## [1.8.0](https://github.com/rodewitsch/zepp-os-transport-by/compare/v1.7.0...v1.8.0) (2026-09-15)
 
