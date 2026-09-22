@@ -23,10 +23,12 @@ import {
   FONT_SIZE_TINY,
   getSafeBottomDims,
 } from '../../utils/constants'
-import { loadFavorites, saveFavorites, removeFavorite, saveRefreshInterval, saveAnalyticsEnabled, saveArrivalsCache, loadTransportTypes, saveTransportTypes } from '../../utils/storage'
+import { loadFavorites, loadSettings, saveFavorites, removeFavorite, saveRefreshInterval, saveAnalyticsEnabled, saveArrivalsCache, loadTransportTypes, saveTransportTypes, loadLanguagePreference, saveLanguagePreference } from '../../utils/storage'
 import { filterRouteItems, normalizeTransportTypes } from '../../utils/transport-types'
 import { initAnalytics, setupPageAnalytics, track, flush, refreshAnalyticsEnabled } from '../../utils/analytics'
 import { deferRender } from '../../utils/preloader'
+import { getLocale, t } from '../../utils/i18n'
+import { initWatchI18n, refreshWatchI18n } from '../../utils/language'
 
 const logger = Logger.getLogger('home')
 const vibrator = new Vibrator()
@@ -70,6 +72,10 @@ Page(
       setupPageAnalytics((method, params) => this.request({ method, params }), 'home')
       initAnalytics()
 
+      // The language must be resolved before the first widget is created: the
+      // preloader caption and every card label come from the active dictionary.
+      initWatchI18n()
+
       this.state.favorites = loadFavorites()
       this.state.transportTypes = loadTransportTypes()
 
@@ -104,14 +110,37 @@ Page(
           }
 
           // Transport types chosen on the phone — may change while the app runs
-          let typesChanged = false
+          let repaintNeeded = false
           if (data && Array.isArray(data.transportTypes)) {
             const next = normalizeTransportTypes(data.transportTypes)
             const current = this.state.transportTypes || []
-            typesChanged = next.length !== current.length || next.some((t, i) => t !== current[i])
+            const typesChanged = next.length !== current.length || next.some((value, i) => value !== current[i])
             if (typesChanged) {
               saveTransportTypes(next)
               this.state.transportTypes = next
+              repaintNeeded = true
+            }
+          }
+
+          // Interface language chosen (or auto-detected) on the phone. Changing
+          // it repaints this page immediately; other pages read it on entry.
+          if (data && typeof data.language === 'string') {
+            const before = loadSettings()
+            const beforePref = loadLanguagePreference()
+            const beforeAuto = before.languageAuto || ''
+            const remoteAuto = typeof data.languageAuto === 'string' ? data.languageAuto : undefined
+            saveLanguagePreference(
+              data.language,
+              remoteAuto !== undefined && remoteAuto !== beforeAuto ? remoteAuto : undefined
+            )
+            const after = loadSettings()
+            if (
+              after.language !== before.language ||
+              (after.languageAuto || '') !== beforeAuto
+            ) {
+              if (refreshWatchI18n() || beforePref !== loadLanguagePreference()) {
+                repaintNeeded = true
+              }
             }
           }
 
@@ -166,11 +195,11 @@ Page(
               saveFavorites(merged)
               this.state.favorites = merged
               this.renderPage()
-            } else if (typesChanged && !this.state.preloader) {
+            } else if (repaintNeeded && !this.state.preloader) {
               this.renderPage()
             }
-          } else if (typesChanged && !this.state.preloader) {
-            // No favourites, but the visible type selection changed.
+          } else if (repaintNeeded && !this.state.preloader) {
+            // No favourites, but the visible type selection or the language changed.
             // While the preloader is pending it will render with the new
             // types anyway, so don't fight the page transition.
             this.renderPage()
@@ -240,7 +269,7 @@ Page(
         if (!stopId) continue
         this.request({
           method: 'GET_ARRIVALS',
-          params: { stopId, lang: 'ru' },
+          params: { stopId, lang: getLocale() },
         })
           .then((data) => {
             if (data && !data.error && Array.isArray(data.arrivals) && data.arrivals.length > 0) {
@@ -278,7 +307,7 @@ Page(
         y: groupTop + EMPTY_ICON_SIZE + ICON_TEXT_GAP,
         w: CONTENT_W,
         h: TEXT_H,
-        text: 'Нет избранных остановок',
+        text: t('no_favorites'),
         text_size: FONT_SIZE_BODY,
         color: COLOR_TEXT_DIM,
         align_h: hmUI.align.CENTER_H,
@@ -328,7 +357,7 @@ Page(
         h: ADD_BTN_H,
         normal_color: COLOR_PRIMARY,
         press_color: 0x00a884,
-        text: '+ добавить',
+        text: t('add_stop'),
         color: COLOR_BG,
         text_size: FONT_SIZE_BODY,
         radius: 28,
@@ -362,7 +391,7 @@ Page(
         this.renderPage()
       }
 
-      const stopName = stop.StopName || 'Неизвестная остановка'
+      const stopName = stop.StopName || t('unknown_stop')
       const address = stop.Address || ''
       const displayRoutes = filterRouteItems(stop.Routes, this.state.transportTypes).slice(0, 7)
 
@@ -616,7 +645,7 @@ Page(
         h: ADD_BTN_H,
         normal_color: COLOR_PRIMARY,
         press_color: 0x00a884,
-        text: '+ добавить',
+        text: t('add_stop'),
         color: COLOR_BG,
         text_size: FONT_SIZE_BODY,
         radius: 28,

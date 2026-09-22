@@ -7,6 +7,7 @@ the official passenger transport app for the Republic of Belarus.
 ## Features
 
 - **Multi-device** – supports Amazfit Bip 6 (390 px), Balance 2 (480 px), T-Rex 3 (480 px), T-Rex 3 Pro (480 px), Active 2 (466 px), and Bip Max (432 px)
+- **Bilingual UI (ru/en)** – follows the phone/watch language automatically, with an explicit language switch in the phone settings
 - **Round screen support** – safe-area calculations for circular watch bezels
 - **Favourite stops** – save bus/tram/trolleybus/minibus/metro stops on the watch
 - **Live arrivals** – see upcoming vehicles with minutes-until-arrival, colour-coded by transport type
@@ -54,6 +55,8 @@ zepp-os-transport-by-app/
 │   ├── analytics.js         ← GA4 Measurement Protocol client (screen views, events)
 │   ├── analytics-settings.js ← GA4 events for the phone Settings App (settingsStorage relay)
 │   ├── constants.js         ← Device-aware layout constants (screen size, safe zones, colours, fonts)
+│   ├── i18n.js              ← Localization dictionaries (ru/en), `t()` and locale helpers
+│   ├── language.js          ← Watch-side language resolution (phone choice → phone locale → watch language)
 │   ├── preloader.js         ← Deferred-render gate: black full-screen loading state shown during page transitions
 │   ├── storage.js           ← LocalStorage helpers for favourites & settings
 │   ├── timing.js            ← minHoldMs(): keep loading states visible a minimum time
@@ -354,7 +357,47 @@ The signed `.zab` file appears in `dist/`. Transfer it via the Zepp app.
 |------|----------------|
 | `app-side/index.js` | `API_BASE`, HTTP request logic, response normalisation |
 | `utils/constants.js` | colours, screen sizes, safe-area offsets |
-| `app.json` | `appId` (need a real Zepp developer ID for publishing) |
+| `app.json` | `appId` (need a real Zepp developer ID for publishing), `i18n` / `defaultLanguage` (currently `ru-RU` + `en-US`, English as the default) |
+
+## Language
+
+The app ships two interface languages, **Russian** and **English**, and can pick one
+automatically:
+
+1. **Explicit choice** — Settings → Language → *Auto / Русский / English* (stored in
+   `settingsStorage.language`; `auto` means "detect it").
+2. **Phone locale** — in `auto` mode the Settings App reads `navigator.language`
+   (`ru-RU`, `en-GB`, …) and stores it as `settingsStorage.languageAuto`. This is the
+   closest available stand-in for the account language: Zepp OS exposes no country or
+   account-region API.
+3. **Watch system language** — used when the phone has not reported anything yet
+   (`hmSetting.getLanguage()`; `4` = ru-RU and `18` = uk-UA map to Russian).
+4. **Fallback** — `ru` when nothing can be determined, English for any other locale we
+   do not ship.
+
+The watch reads the resolved locale on every page build (`utils/language.js` →
+`initWatchI18n()`), so changing the language in the phone settings applies the next time
+a page is opened.
+
+### Adding a string or a language
+
+All texts live in `utils/i18n.js` (`DICT.ru` / `DICT.en`) and are read through `t('key')`
+with `{placeholder}` interpolation. Add the key to **every** dictionary and use it instead
+of a literal. To add a language, extend `DICT`, add the tag to `LOCALES`, map it in
+`localeFromTag` / `localeFromLanguageCode`, and add the locale to `i18n` in `app.json`.
+
+`@zos/i18n` + `.po` files are intentionally not used: `getText()` resolves the locale from
+the system only and cannot honour the user's explicit choice.
+
+### What is not translated
+
+Stop names have no reliable alternative: the transport-by.app API returns Russian names
+and addresses regardless of the `lang` parameter (verified — `lang=en`, `language=en`,
+`locale=en-US` and `culture=en` all return the same `StopName` values), so both locales
+show the local Belarusian stop names, as transit apps usually do.
+
+For the App Store, `defaultLanguage` is `en-US`, so the store preview images and listing
+text must be in English; the Russian listing is provided through the `ru-RU` locale.
 
 ## Adding more devices
 

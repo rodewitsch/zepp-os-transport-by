@@ -5,12 +5,12 @@
     "appName": "Bus Stop BY",
     "appType": "app",
     "version": {
-      "code": 2,
-      "name": "1.8.0"
+      "code": 3,
+      "name": "1.9.0"
     },
     "icon": "icon.png",
     "vender": "community",
-    "description": "Приложение Zepp OS для проверки прибытия общественного транспорта на ваши любимые остановки в белорусских городах."
+    "description": "Zepp OS app that shows public transport arrival times for your favourite stops in Belarusian cities."
   },
   "permissions": [
     "data:os.internet",

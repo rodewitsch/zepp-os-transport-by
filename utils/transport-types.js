@@ -6,6 +6,8 @@
 // type lists because it is bundled separately from device code.
 // ===========================================================
 
+import { t } from './i18n'
+
 /**
  * Transport type identifiers used by the transport-by.app API.
  * @type {{ bus: number, trolleybus: number, tram: number, minibus: number, metro: number }}
@@ -38,13 +40,21 @@ export const DEFAULT_TRANSPORT_TYPES = [
   TRANSPORT_TYPES.metro,
 ]
 
-/** Human-readable names (Russian) — used by the phone Settings App. */
-export const TRANSPORT_TYPE_LABELS = {
-  [TRANSPORT_TYPES.bus]: 'Автобус',
-  [TRANSPORT_TYPES.trolleybus]: 'Троллейбус',
-  [TRANSPORT_TYPES.tram]: 'Трамвай',
-  [TRANSPORT_TYPES.minibus]: 'Маршрутка',
-  [TRANSPORT_TYPES.metro]: 'Метро',
+/** Human-readable transport type name in the active UI language. */
+export function transportTypeLabel(type) {
+  switch (Number(type)) {
+    case TRANSPORT_TYPES.trolleybus:
+      return t('type_trolleybus')
+    case TRANSPORT_TYPES.tram:
+      return t('type_tram')
+    case TRANSPORT_TYPES.minibus:
+      return t('type_minibus')
+    case TRANSPORT_TYPES.metro:
+      return t('type_metro')
+    case TRANSPORT_TYPES.bus:
+    default:
+      return t('type_bus')
+  }
 }
 
 /** Route badge colours as device hex integers (watch side). */
@@ -86,12 +96,12 @@ export function normalizeTransportTypes(raw) {
 
   const seen = new Set()
   for (const item of value) {
-    const t = Number(item)
-    if (ALL_TRANSPORT_TYPES.indexOf(t) !== -1) seen.add(t)
+    const type = Number(item)
+    if (ALL_TRANSPORT_TYPES.indexOf(type) !== -1) seen.add(type)
   }
   if (seen.size === 0) return DEFAULT_TRANSPORT_TYPES.slice()
 
-  return ALL_TRANSPORT_TYPES.filter((t) => seen.has(t))
+  return ALL_TRANSPORT_TYPES.filter((type) => seen.has(type))
 }
 
 /**
@@ -102,8 +112,8 @@ export function normalizeTransportTypes(raw) {
  */
 export function isTransportTypeEnabled(type, enabledTypes) {
   const list = Array.isArray(enabledTypes) ? enabledTypes : DEFAULT_TRANSPORT_TYPES
-  const t = type != null ? Number(type) : TRANSPORT_TYPES.bus
-  return list.indexOf(t) !== -1
+  const value = type != null ? Number(type) : TRANSPORT_TYPES.bus
+  return list.indexOf(value) !== -1
 }
 
 /**

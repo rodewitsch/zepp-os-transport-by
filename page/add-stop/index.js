@@ -25,6 +25,8 @@ import { addFavorite, loadFavorites, loadTransportTypes } from '../../utils/stor
 import { isTransportTypeEnabled } from '../../utils/transport-types'
 import { setupPageAnalytics, track, flush } from '../../utils/analytics'
 import { minHoldMs } from '../../utils/timing'
+import { getLocale, serviceError, t } from '../../utils/i18n'
+import { initWatchI18n } from '../../utils/language'
 
 const logger = Logger.getLogger('add-stop')
 
@@ -63,6 +65,9 @@ Page(
       // its own copy of the analytics module and the home page is destroyed as
       // soon as this page is pushed.
       setupPageAnalytics((method, params) => this.request({ method, params }), 'add_stop')
+
+      // Resolve the UI language before any widget text is created.
+      initWatchI18n()
 
       this.state.transportTypes = loadTransportTypes()
       this.renderPage()
@@ -186,7 +191,7 @@ Page(
         y: cardY + TITLE_TOP,
         w: cardW,
         h: TITLE_H,
-        text: 'Поддержите проект',
+        text: t('donate_title'),
         text_size: FONT_SIZE_SMALL,
         color: COLOR_TEXT,
         align_h: hmUI.align.CENTER_H,
@@ -223,7 +228,7 @@ Page(
         y: qrY + QR_SIZE + GAP_AFTER_QR,
         w: cardW,
         h: HINT_H,
-        text: 'Отсканируйте QR-код',
+        text: t('donate_hint'),
         text_size: FONT_SIZE_TINY,
         color: COLOR_TEXT_DIM,
         align_h: hmUI.align.CENTER_H,
@@ -285,7 +290,7 @@ Page(
           })
         } catch (/** @type {any} */ e) {
           logger.log('Keyboard open failed:', e)
-          hmUI.showToast({ text: 'Keyboard unavailable' })
+          hmUI.showToast({ text: t('keyboard_unavailable') })
         }
       }
 
@@ -296,7 +301,7 @@ Page(
         h: INPUT_H,
         normal_color: COLOR_CARD_BG,
         press_color: 0x2a2a2a,
-        text: this.state.query || 'Введите название остановки',
+        text: this.state.query || t('search_placeholder'),
         text_size: FONT_SIZE_SMALL,
         color: this.state.query ? COLOR_TEXT : COLOR_TEXT_DIM,
         radius: 8,
@@ -310,7 +315,7 @@ Page(
           y: Math.floor((SCREEN_H - FONT_SIZE_BODY) / 2),
           w: CONTENT_W,
           h: FONT_SIZE_BODY + 4,
-          text: 'Загрузка',
+          text: t('loading'),
           text_size: FONT_SIZE_BODY,
           color: COLOR_TEXT_DIM,
           align_h: hmUI.align.CENTER_H,
@@ -469,7 +474,7 @@ Page(
     performSearch() {
       const query = this.state.query.trim()
       if (!query || query.length < 2) {
-        this.state.error = 'Введите как минимум 2 символа'
+        this.state.error = t('search_too_short')
         this.renderPage()
         return
       }
@@ -487,7 +492,7 @@ Page(
         params: {
           query,
           city: this.state.selectedCity,
-          lang: 'ru',
+          lang: getLocale(),
         },
       })
         .then(async (data) => {
@@ -496,13 +501,13 @@ Page(
           logger.log('Search results:', JSON.stringify(data))
           this.state.searching = false
 
-          if (data.error) {
-            this.state.error = data.error
+          if (data.error || data.errorCode) {
+            this.state.error = serviceError(data.errorCode)
             this.state.results = []
           } else {
             this.state.results = data.stops || []
             if (this.state.results.length === 0) {
-              this.state.error = 'Остановки не найдены'
+              this.state.error = t('search_no_results')
             }
           }
 
@@ -521,7 +526,9 @@ Page(
           await minHoldMs(searchingShownAt)
           logger.log('Search error:', err)
           this.state.searching = false
-          this.state.error = err && err.message ? err.message : 'Подключение не удалось. Попробуйте снова.' // 'Connection failed. Try again.'
+          // The raw bridge error (may be English) stays in the log only —
+          // user-facing text is always localized.
+          this.state.error = t('err_connection')
           this.state.results = []
           this.renderPage()
         })

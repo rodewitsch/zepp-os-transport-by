@@ -92,12 +92,13 @@ export function removeFavorite(index) {
 
 /**
  * Load app settings.
- * @returns {{ language: string, darkMode: boolean, refreshInterval: number, transportTypes: number[] }} Settings object
+ * @returns {{ language: string, languageAuto: string, darkMode: boolean, refreshInterval: number, transportTypes: number[] }} Settings object
  */
 export function loadSettings() {
   // @ts-ignore
   const s = storage.getItem(STORAGE_KEY_SETTINGS, {
-    language: 'ru',
+    language: 'auto',
+    languageAuto: '',
     darkMode: true,
     refreshInterval: 30,
   }) || {};
@@ -109,7 +110,7 @@ export function loadSettings() {
 
 /**
  * Save app settings.
- * @param {{ language: string, darkMode?: boolean, refreshInterval?: number }} settings
+ * @param {{ language?: string, languageAuto?: string, darkMode?: boolean, refreshInterval?: number }} settings
  */
 export function saveSettings(settings) {
   storage.setItem(STORAGE_KEY_SETTINGS, settings)
@@ -169,6 +170,32 @@ export function loadTransportTypes() {
 export function saveTransportTypes(types) {
   const s = loadSettings()
   s.transportTypes = normalizeTransportTypes(types)
+  saveSettings(s)
+}
+
+/**
+ * Load the language preference chosen in the phone Settings App.
+ * 'auto' means "follow the detected system/phone language".
+ * @returns {'auto' | 'ru' | 'en'}
+ */
+export function loadLanguagePreference() {
+  const s = loadSettings()
+  const value = s.language
+  return value === 'ru' || value === 'en' ? value : 'auto'
+}
+
+/**
+ * Save the language preference and the locale auto-detected on the phone.
+ * @param {'auto' | 'ru' | 'en'} preference
+ * @param {string} [autoTag] - locale tag detected on the phone (e.g. 'ru-RU');
+ *   omit to leave the stored value untouched
+ */
+export function saveLanguagePreference(preference, autoTag) {
+  const s = loadSettings()
+  s.language = preference === 'ru' || preference === 'en' ? preference : 'auto'
+  if (autoTag !== undefined) {
+    s.languageAuto = autoTag || ''
+  }
   saveSettings(s)
 }
 

@@ -2,10 +2,17 @@ import {
   ALL_TRANSPORT_TYPES,
   DEFAULT_TRANSPORT_TYPES,
   TRANSPORT_TYPE_COLORS_CSS,
-  TRANSPORT_TYPE_LABELS,
   filterRouteItems,
   normalizeTransportTypes,
+  transportTypeLabel,
 } from '../utils/transport-types'
+import {
+  DEFAULT_LOCALE,
+  localeFromTag,
+  normalizeLocale,
+  setLocale,
+  t,
+} from '../utils/i18n'
 import {
   initSettingsAnalytics,
   settingsScreenView,
@@ -14,6 +21,22 @@ import {
 
 // Donation link (opens in the Zepp app's built-in browser)
 const DONATE_URL = 'https://boosty.to/rodevich/donate'
+
+/**
+ * Locale tag reported by the phone (the Settings App runs in the Zepp app's
+ * webview). Returns '' when navigator is unavailable.
+ * @returns {string}
+ */
+function detectPhoneLocaleTag() {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.language) {
+      return String(navigator.language)
+    }
+  } catch (_e) {
+    // webview without navigator — fall through
+  }
+  return ''
+}
 
 // Route type → badge color (mirrors watch face)
 const ROUTE_TYPE_COLORS = {
@@ -73,6 +96,8 @@ AppSettingsPage({
     refreshInterval: 30,
     analyticsEnabled: true,
     transportTypes: DEFAULT_TRANSPORT_TYPES.slice(),
+    /** @type {'auto' | 'ru' | 'en'} Language preference chosen by the user */
+    language: 'auto',
   },
 
   build(props) {
@@ -87,6 +112,9 @@ AppSettingsPage({
       props.settingsStorage.setItem('pendingDelete', '')
     }
     this.loadStorage(props)
+
+    // Resolve the interface language before building any text.
+    this.applyLanguage(props)
 
     if (this.state.currentView === 'settings') {
       settingsScreenView('settings_prefs')
@@ -129,7 +157,7 @@ AppSettingsPage({
             ),
             (stop.RoutesSummary && stop.RoutesSummary.map
               ? stop.RoutesSummary.map((part) => Text({ style: { fontSize: '12px', color: THEME.textMut } }, part))
-              : Text({ style: { fontSize: '12px', color: THEME.textMut, fontStyle: 'italic' } }, 'Нет данных о маршрутах')
+              : Text({ style: { fontSize: '12px', color: THEME.textMut, fontStyle: 'italic' } }, t('no_route_data'))
             )
           ]),
           alreadyAdded
@@ -314,7 +342,7 @@ AppSettingsPage({
               onClick: () => {
                 settingsStorage.setItem('pendingDelete', JSON.stringify({
                   stopId: String(fav.StopId || ''),
-                  name: fav.StopName || 'Неизвестная остановка',
+                  name: fav.StopName || t('unknown_stop'),
                 }))
               },
             }),
@@ -371,7 +399,7 @@ AppSettingsPage({
               overflow: 'hidden',
             }
           }, [TextInput({
-            label: this.state.searchQuery || 'Введите название остановки',
+            label: this.state.searchQuery || t('search_placeholder'),
             labelStyle: {
               padding: '8px 36px 8px 10px',
               display: 'flex',
@@ -466,7 +494,7 @@ AppSettingsPage({
         this.state.searching
           ? Text(
             { style: { color: THEME.textSec, padding: '8px 0', fontStyle: 'italic' } },
-            'Загрузка результатов...'
+            t('search_loading')
           )
           : resultsUI.length > 0
             ? View({}, resultsUI)
@@ -482,12 +510,12 @@ AppSettingsPage({
           }
         },
         [
-          Text({ style: { marginBottom: '8px', fontSize: '20px', bold: true, textAlign: 'center', display: 'block', color: THEME.text } }, 'Избранные (' + this.state.favorites.length + ')'),
+          Text({ style: { marginBottom: '8px', fontSize: '20px', bold: true, textAlign: 'center', display: 'block', color: THEME.text } }, t('favorites_title', { n: this.state.favorites.length })),
           this.state.favorites.length > 0
             ? favoritesUI
             : Text(
               { style: { color: THEME.textSec, fontStyle: 'italic' } },
-              'Нет избранных остановок. Используйте поиск выше.'
+              t('favorites_empty')
             )]
       ),
 
@@ -520,11 +548,11 @@ AppSettingsPage({
           }, [
             Text(
               { bold: true, style: { fontSize: '16px', color: THEME.text, marginBottom: '8px', display: 'block' } },
-              'Удалить остановку?'
+              t('delete_title')
             ),
             Text(
               { style: { fontSize: '13px', color: THEME.textSec, marginBottom: '16px', display: 'block' } },
-              '«' + this.state.pendingDelete.name + '» будет удалена из избранных.'
+              t('delete_body', { name: this.state.pendingDelete.name })
             ),
             View({
               style: {
@@ -535,7 +563,7 @@ AppSettingsPage({
               },
             }, [
               Button({
-                label: 'Отмена',
+                label: t('cancel'),
                 style: {
                   background: THEME.btnBg,
                   color: THEME.btnText,
@@ -549,7 +577,7 @@ AppSettingsPage({
                 },
               }),
               Button({
-                label: 'Удалить',
+                label: t('delete'),
                 style: {
                   background: '#f44336',
                   color: '#fff',
@@ -641,6 +669,32 @@ AppSettingsPage({
   },
 
   /**
+   * Resolve the Settings App interface language.
+   *
+   * Zepp OS exposes no account/region API, so "auto" means the locale reported
+   * by the phone (navigator.language) — the closest available stand-in for the
+   * user's account language. The detected tag is stored in settingsStorage so
+   * the watch can follow the phone as well; an explicit ru/en choice always wins.
+   * @param {any} props
+   * @returns {string} the active locale
+   */
+  applyLanguage(props) {
+    const { settingsStorage } = props
+    const stored = settingsStorage.getItem('language')
+    const preference = normalizeLocale(stored) || 'auto'
+    this.state.language = preference
+
+    const detectedTag = detectPhoneLocaleTag()
+    const storedAuto = settingsStorage.getItem('languageAuto') || ''
+    if (detectedTag && storedAuto !== detectedTag) {
+      settingsStorage.setItem('languageAuto', detectedTag)
+    }
+
+    const auto = normalizeLocale(storedAuto) || localeFromTag(detectedTag)
+    return setLocale(preference === 'auto' ? (auto || DEFAULT_LOCALE) : preference)
+  },
+
+  /**
    * Enable/disable a transport type and persist the selection.
    * @param {any} props
    * @param {number} type
@@ -673,7 +727,7 @@ AppSettingsPage({
     const normalized = normalizeTransportTypes(next)
     const unchanged =
       normalized.length === this.state.transportTypes.length &&
-      normalized.every((t, i) => t === this.state.transportTypes[i])
+      normalized.every((value, i) => value === this.state.transportTypes[i])
     if (unchanged) return
 
     this.state.transportTypes = normalized
@@ -697,11 +751,18 @@ AppSettingsPage({
       : { bg: '#ffffff', border: '#ddd', text: '#1a1a1a', btnBg: '#e0e0e0', btnText: '#1a1a1a', accent: '#8899aa', surface: '#f0f0f0' }
 
     const REFRESH_OPTIONS = [
-      { value: 15, label: '15 сек' },
-      { value: 30, label: '30 сек' },
-      { value: 60, label: '1 мин' },
-      { value: 120, label: '2 мин' },
-      { value: 300, label: '5 мин' },
+      { value: 15, label: t('opt_15s') },
+      { value: 30, label: t('opt_30s') },
+      { value: 60, label: t('opt_1m') },
+      { value: 120, label: t('opt_2m') },
+      { value: 300, label: t('opt_5m') },
+    ]
+
+    // 'auto' follows the phone/system language; the explicit choices always win
+    const LANGUAGE_OPTIONS = [
+      { value: 'auto', label: t('language_auto') },
+      { value: 'ru', label: t('language_name_ru') },
+      { value: 'en', label: t('language_name_en') },
     ]
 
     if (typeof document !== 'undefined') {
@@ -721,8 +782,8 @@ AppSettingsPage({
         View({
           style: { background: THEME.btnBg, borderRadius: '20px', padding: '6px 12px', cursor: 'pointer', width: '80px' },
           onClick: () => { this.state.currentView = 'stops'; settingsStorage.setItem('currentView', 'stops') },
-        }, [Text({ style: { color: THEME.btnText, fontSize: '14px' } }, '< Назад')]),
-        Text({ style: { fontSize: '20px', bold: true, color: THEME.text, flex: 1, textAlign: 'center' } }, 'Настройки'),
+        }, [Text({ style: { color: THEME.btnText, fontSize: '14px' } }, t('back'))]),
+        Text({ style: { fontSize: '20px', bold: true, color: THEME.text, flex: 1, textAlign: 'center' } }, t('settings_title')),
         View({ style: { width: '80px' } }),
       ]),
 
@@ -730,7 +791,7 @@ AppSettingsPage({
       View({
         style: { display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '12px 0', borderBottom: '1px solid ' + THEME.border },
       }, [
-        Text({ style: { color: THEME.text, fontSize: '15px' } }, 'Тёмная тема'),
+        Text({ style: { color: THEME.text, fontSize: '15px' } }, t('dark_theme')),
         View({
           style: { background: isDark ? THEME.accent : THEME.btnBg, borderRadius: '20px', padding: '6px 16px', cursor: 'pointer' },
           onClick: () => {
@@ -741,7 +802,7 @@ AppSettingsPage({
               setting_value: this.state.darkMode ? 'dark' : 'light',
             })
           },
-        }, [Text({ style: { color: isDark ? '#fff' : '#000', fontSize: '14px' } }, isDark ? 'Выкл' : 'Вкл')]),
+        }, [Text({ style: { color: isDark ? '#fff' : '#000', fontSize: '14px' } }, isDark ? t('off') : t('on'))]),
       ]),
 
       // Analytics (Google Analytics) opt-out
@@ -749,10 +810,10 @@ AppSettingsPage({
         style: { display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: '12px 0', borderBottom: '1px solid ' + THEME.border },
       }, [
         View({ style: { display: 'flex', flexDirection: 'column', flex: 1, marginRight: '12px' } }, [
-          Text({ style: { color: THEME.text, fontSize: '15px' } }, 'Анонимная статистика'),
+          Text({ style: { color: THEME.text, fontSize: '15px' } }, t('analytics_title')),
           Text(
             { style: { color: isDark ? '#999' : '#777', fontSize: '11px', marginTop: '4px' } },
-            'Обезличенные данные об использовании (устройство, язык, регион, частота открытий) отправляются в Google Analytics. Личные данные не передаются.'
+            t('analytics_desc')
           ),
         ]),
         View({
@@ -767,12 +828,12 @@ AppSettingsPage({
               setting_value: this.state.analyticsEnabled ? 'on' : 'off',
             })
           },
-        }, [Text({ style: { color: this.state.analyticsEnabled ? '#fff' : '#000', fontSize: '14px' } }, this.state.analyticsEnabled ? 'Выкл' : 'Вкл')]),
+        }, [Text({ style: { color: this.state.analyticsEnabled ? '#fff' : '#000', fontSize: '14px' } }, this.state.analyticsEnabled ? t('off') : t('on'))]),
       ]),
 
       // Refresh interval
       View({ style: { display: 'flex', flexDirection: 'column', padding: '12px 0' } }, [
-        Text({ style: { color: THEME.text, fontSize: '15px', marginBottom: '10px' } }, 'Обновление данных'),
+        Text({ style: { color: THEME.text, fontSize: '15px', marginBottom: '10px' } }, t('refresh_title')),
         View({ style: { display: 'flex', flexDirection: 'row', gap: '6px' } },
           REFRESH_OPTIONS.map((opt) =>
             View({
@@ -792,18 +853,42 @@ AppSettingsPage({
         ),
       ]),
 
+      // Interface language (auto = follow the phone/system language)
+      View({ style: { display: 'flex', flexDirection: 'column', padding: '12px 0', borderTop: '1px solid ' + THEME.border } }, [
+        Text({ style: { color: THEME.text, fontSize: '15px' } }, t('language_title')),
+        Text(
+          { style: { color: isDark ? '#999' : '#777', fontSize: '11px', margin: '2px 0 8px 0', display: 'block' } },
+          t('language_hint')
+        ),
+        View({ style: { display: 'flex', flexDirection: 'row', gap: '6px' } },
+          LANGUAGE_OPTIONS.map((opt) =>
+            View({
+              style: { background: this.state.language === opt.value ? THEME.accent : THEME.btnBg, borderRadius: '16px', padding: '8px 0', cursor: 'pointer', flex: 1, textAlign: 'center' },
+              onClick: () => {
+                this.state.language = opt.value
+                settingsStorage.setItem('language', opt.value)
+                trackSettingsEvent('setting_changed', {
+                  setting: 'language',
+                  setting_value: opt.value,
+                })
+              },
+            }, [Text({ style: { color: this.state.language === opt.value ? (isDark ? '#fff' : '#000') : THEME.btnText, fontSize: '13px', textAlign: 'center', display: 'block' } }, opt.label)])
+          )
+        ),
+      ]),
+
       // Transport types to display on the watch
       View({ style: { display: 'flex', flexDirection: 'column', padding: '12px 0', borderTop: '1px solid ' + THEME.border } }, [
         View({ style: { display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' } }, [
-          Text({ style: { color: THEME.text, fontSize: '15px' } }, 'Типы транспорта'),
+          Text({ style: { color: THEME.text, fontSize: '15px' } }, t('transport_types_title')),
           View({
             style: { background: THEME.btnBg, borderRadius: '16px', padding: '6px 14px', cursor: 'pointer' },
             onClick: () => this.setTransportTypes(props, ALL_TRANSPORT_TYPES.slice()),
-          }, [Text({ style: { color: THEME.btnText, fontSize: '13px' } }, 'Все')]),
+          }, [Text({ style: { color: THEME.btnText, fontSize: '13px' } }, t('all'))]),
         ]),
         Text(
           { style: { color: isDark ? '#999' : '#777', fontSize: '11px', marginBottom: '4px', display: 'block' } },
-          'Маршруты каких типов показывать на часах. Скрытые типы не попадают ни в прибытия, ни в бейджи остановок.'
+          t('transport_types_desc')
         ),
         ALL_TRANSPORT_TYPES.map((type) => {
           const isOn = this.state.transportTypes.indexOf(type) !== -1
@@ -813,7 +898,7 @@ AppSettingsPage({
           }, [
             View({ style: { display: 'flex', flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: '12px' } }, [
               View({ style: { width: '10px', height: '10px', borderRadius: '50%', background: TRANSPORT_TYPE_COLORS_CSS[type], marginRight: '8px' } }),
-              Text({ style: { color: THEME.text, fontSize: '15px' } }, TRANSPORT_TYPE_LABELS[type]),
+              Text({ style: { color: THEME.text, fontSize: '15px' } }, transportTypeLabel(type)),
             ]),
             // Hand-rolled switch: the native Toggle has no style/color props
             // and always renders in the system pink. Colours mirror the pills
@@ -839,7 +924,7 @@ AppSettingsPage({
         this.state.transportTypes.length <= 1
           ? Text(
             { style: { color: '#ff9800', fontSize: '11px', marginTop: '8px', display: 'block' } },
-            'Нельзя скрыть все типы — хотя бы один должен остаться включённым.'
+            t('transport_types_warning')
           )
           : undefined,
       ]),

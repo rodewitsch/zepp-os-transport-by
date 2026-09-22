@@ -31,6 +31,8 @@ import { loadRefreshInterval, loadArrivalsCache, saveArrivalsCache, loadTranspor
 import { isTransportTypeEnabled } from '../../utils/transport-types'
 import { setupPageAnalytics, track, flush } from '../../utils/analytics'
 import { minHoldMs } from '../../utils/timing'
+import { getLocale, serviceError, t } from '../../utils/i18n'
+import { initWatchI18n } from '../../utils/language'
 
 const logger = Logger.getLogger('arrivals')
 
@@ -118,6 +120,10 @@ Page(
     },
 
     onInit(paramsStr) {
+      // Resolve the UI language first: every label below (including the
+      // preloader caption) is read from the active dictionary.
+      initWatchI18n()
+
       logger.log('Arrivals page init, params:', paramsStr)
 
       // Analytics: this page needs its own bridge — each page is bundled with
@@ -190,7 +196,7 @@ Page(
         }
         this.startAutoRefresh()
       } else {
-        this.state.error = 'No stop selected'
+        this.state.error = t('no_stop_selected')
         this.renderContent()
       }
     },
@@ -259,7 +265,7 @@ Page(
         y: HEADER_TOP,
         w: SCREEN_W,
         h: FOOTER_INFO_H,
-        text: 'Обновлено: --:--:--',
+        text: t('updated', { time: '--:--:--' }),
         text_size: FONT_SIZE_TINY,
         color: COLOR_TEXT_DIM,
         align_h: hmUI.align.CENTER_H,
@@ -297,7 +303,7 @@ Page(
         y: labelY,
         w: CONTENT_W,
         h: FONT_SIZE_BODY + 4,
-        text: 'Загрузка',
+        text: t('loading'),
         text_size: FONT_SIZE_BODY,
         color: COLOR_TEXT_DIM,
         align_h: hmUI.align.CENTER_H,
@@ -314,7 +320,7 @@ Page(
         y: centerY,
         w: CONTENT_W,
         h: 40,
-        text: '⚠ Ошибка загрузки',
+        text: t('err_load'),
         text_size: FONT_SIZE_BODY,
         color: COLOR_WARNING,
         align_h: hmUI.align.CENTER_H,
@@ -326,7 +332,7 @@ Page(
         y: centerY + 50,
         w: CONTENT_W,
         h: 60,
-        text: 'Повторите попытку',
+        text: t('err_retry'),
         text_size: FONT_SIZE_SMALL,
         color: COLOR_TEXT_DIM,
         align_h: hmUI.align.CENTER_H,
@@ -341,7 +347,7 @@ Page(
         y: HEADER_TOP + 70,
         w: CONTENT_W,
         h: 40,
-        text: 'No buses coming',
+        text: t('no_arrivals'),
         text_size: FONT_SIZE_BODY,
         color: COLOR_TEXT_DIM,
         align_h: hmUI.align.CENTER_H,
@@ -353,7 +359,7 @@ Page(
         y: HEADER_TOP + 118,
         w: CONTENT_W,
         h: 28,
-        text: 'Service may not run now',
+        text: t('no_arrivals_hint'),
         text_size: FONT_SIZE_SMALL,
         color: COLOR_TEXT_DIM,
         align_h: hmUI.align.CENTER_H,
@@ -408,8 +414,8 @@ Page(
       const cw = (type, props) => parent.createWidget(type, props)
 
       const routeColor = getRouteColor(arrival.type)
-      const direction = arrival.direction || 'via this stop'
-      const minText = arrival.minutes < 1 ? 'Now' : `${arrival.minutes} min`
+      const direction = arrival.direction || t('via_this_stop')
+      const minText = arrival.minutes < 1 ? t('now') : t('minutes_short', { n: arrival.minutes })
       const minColor =
         arrival.minutes < 1
           ? COLOR_PRIMARY
@@ -454,7 +460,7 @@ Page(
       const dirText = cw(hmUI.widget.TEXT, {
         x: MARGIN + 8 + badgeW + 8,
         y: rowY,
-        w: CONTENT_W - badgeW - 80,
+        w: CONTENT_W - badgeW - 100,
         h: ROW_H,
         text: direction,
         text_size: FONT_SIZE_SMALL,
@@ -464,11 +470,12 @@ Page(
         text_style: hmUI.text_style.ELLIPSIS,
       })
 
-      // Minutes remaining
+      // Minutes remaining. The column is wide enough for the longest localized
+      // value (ru "Сейчас", en "Now" / "15 min") at FONT_SIZE_SMALL.
       const minTextW = cw(hmUI.widget.TEXT, {
-        x: MARGIN + CONTENT_W - 70,
+        x: MARGIN + CONTENT_W - 92,
         y: rowY,
-        w: 66,
+        w: 88,
         h: ROW_H,
         text: minText,
         text_size: FONT_SIZE_SMALL,
@@ -485,9 +492,9 @@ Page(
     },
 
     renderLastUpdated() {
-      const text = this.state.lastUpdated
-        ? `Обновлено: ${formatUpdatedTime(this.state.lastUpdated)}`
-        : 'Обновлено: --:--:--'
+      const text = t('updated', {
+        time: this.state.lastUpdated ? formatUpdatedTime(this.state.lastUpdated) : '--:--:--',
+      })
 
       if (!this.state.footerTimeText) {
         this.renderFooterTimeWidget()
@@ -507,8 +514,8 @@ Page(
     updateArrivalRow(row, arrival) {
       if (!row || !arrival) return
 
-      const direction = arrival.direction || 'via this stop'
-      const minText = arrival.minutes < 1 ? 'Now' : `${arrival.minutes} min`
+      const direction = arrival.direction || t('via_this_stop')
+      const minText = arrival.minutes < 1 ? t('now') : t('minutes_short', { n: arrival.minutes })
       const minColor =
         arrival.minutes < 1
           ? COLOR_PRIMARY
@@ -549,7 +556,7 @@ Page(
 
       if (!stopId) {
         this.state.loading = false
-        this.state.error = 'Ошибка данных остановки. Добавьте остановку снова.' // 'Stop data error'
+        this.state.error = t('err_stop_data')
         this.state.arrivals = []
         this.state.lastUpdated = new Date()
         this.renderContent()
@@ -576,13 +583,13 @@ Page(
           method: 'GET_ARRIVALS',
           params: {
             stopId,
-            lang: 'ru',
+            lang: getLocale(),
           },
         })
       } catch (/** @type {any} */ err) {
         logger.log('Arrivals request setup error:', err)
         this.state.loading = false
-        this.state.error = 'Не удалось получить данные. Попробуйте снова.' // 'Failed to start request. Try again.'
+        this.state.error = t('err_no_data')
         this.state.arrivals = []
         this.state.lastUpdated = new Date()
         this.renderContent()
@@ -596,8 +603,8 @@ Page(
           if (!silent) await minHoldMs(loadingShownAt)
           this.state.loading = false
 
-          if (data.error) {
-            this.state.error = data.error
+          if (data.error || data.errorCode) {
+            this.state.error = serviceError(data.errorCode)
             this.state.arrivals = []
           } else {
             this.state.arrivals = this.applyTypeFilter(data.arrivals)
@@ -647,7 +654,7 @@ Page(
           logger.log('Arrivals error:', err)
           if (!silent) await minHoldMs(loadingShownAt)
           this.state.loading = false
-          this.state.error = 'Подключение не удалось. Попробуйте снова.' // 'Connection failed. Try again.'
+          this.state.error = t('err_connection')
           this.state.arrivals = []
           this.state.lastUpdated = new Date()
           this.renderContent()

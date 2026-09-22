@@ -597,7 +597,7 @@ AppSideService(
         if (req.method === 'SEARCH_STOPS') {
           const { query, lang } = req.params || {}
           if (!query) {
-            return res(null, { error: 'query is required', stops: [] })
+            return res(null, { errorCode: 'query_required', error: 'query is required', stops: [] })
           }
           const stops = await searchStops(query, lang)
           console.log(stops);
@@ -606,7 +606,7 @@ AppSideService(
         } else if (req.method === 'GET_ARRIVALS') {
           const { stopId, lang } = req.params || {}
           if (!stopId) {
-            return res(null, { error: 'stopId is required', arrivals: [] })
+            return res(null, { errorCode: 'stop_required', error: 'stopId is required', arrivals: [] })
           }
           const data = await getArrivals(stopId, lang)
           res(null, data)
@@ -619,7 +619,11 @@ AppSideService(
             const refreshInterval = parseInt(settings.settingsStorage.getItem('refreshInterval') || '30', 10) || 30
             const aeRaw = settings.settingsStorage.getItem('analyticsEnabled')
             const analyticsEnabled = aeRaw === null ? true : aeRaw === 'true'
-            res(null, { favorites, refreshInterval, analyticsEnabled, transportTypes: readEnabledTransportTypes() })
+            // Interface language chosen on the phone (and the locale detected
+            // from the phone itself) — the watch resolves the effective one.
+            const language = readSetting('language') || 'auto'
+            const languageAuto = readSetting('languageAuto') || ''
+            res(null, { favorites, refreshInterval, analyticsEnabled, transportTypes: readEnabledTransportTypes(), language, languageAuto })
           } catch (e) {
             res(null, { favorites: [], refreshInterval: 30, transportTypes: DEFAULT_TRANSPORT_TYPES.slice() })
           }
@@ -640,11 +644,14 @@ AppSideService(
           res(null, { ok: true })
 
         } else {
-          res(null, { error: `Unknown method: ${req.method}` })
+          console.error(`Unknown method: ${req.method}`)
+          res(null, { errorCode: 'unknown_request', error: `Unknown method: ${req.method}` })
         }
       } catch (err) {
+        // Diagnostics stay in the log; the watch localizes `errorCode` itself.
         const message = err && err.message ? err.message : String(err)
-        res(null, { error: `side:${req && req.method ? req.method : 'UNKNOWN'}: ${message}` })
+        console.error(`side:${req && req.method ? req.method : 'UNKNOWN'}: ${message}`)
+        res(null, { errorCode: 'service', error: message })
       }
     },
   })

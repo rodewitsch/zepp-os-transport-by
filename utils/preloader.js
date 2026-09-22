@@ -6,19 +6,21 @@ import {
   COLOR_TEXT_DIM,
   FONT_SIZE_SMALL,
 } from './constants'
+import { t } from './i18n'
 
 // Zepp OS plays a ~300 ms native transition animation when the app launches or
 // a page is pushed. Building the full widget tree inside `build()` runs on the
 // same JS/UI thread and competes with that animation, which is what makes heavy
 // screens (favourites list, arrivals board) stutter on entry. We paint a plain
-// black preloader (with a centered "Загрузка" — no image) instead and build the
-// real UI once the animation has settled.
+// black preloader (with a centered localized caption — no image) instead and
+// build the real UI once the animation has settled.
 // Tunable: raise it if content still pops in mid-animation on slower devices.
 export const TRANSITION_MS = 350
 
 /**
- * Paint a plain black full-screen preloader (just the word "Загрузка", no icon)
- * immediately, then run `render` once the page transition animation has settled.
+ * Paint a plain black full-screen preloader (just the localized "Loading"
+ * caption, no icon) immediately, then run `render` once the page transition
+ * animation has settled.
  * The real content is created after the preloader, so it lands on top; the
  * preloader is then torn down in the same synchronous tick, meaning the swap is
  * batched into a single repaint and never flashes.
@@ -26,14 +28,15 @@ export const TRANSITION_MS = 350
  * @param {() => void} render - Builds the heavy UI. Called once, after `delay`.
  * @param {{ delay?: number, label?: string }} [options]
  *   - `delay` ms to wait before rendering (defaults to TRANSITION_MS)
- *   - `label` text shown on the black screen (defaults to "Загрузка")
+ *   - `label` text shown on the black screen (defaults to the localized
+ *     "Loading" caption)
  * @returns {{ cancel: () => void, finished: boolean }} Call `cancel()` from the
  *   page's `onDestroy` so a fast back-navigation doesn't fire `render` on a
  *   destroyed page. `cancel()` is a no-op once rendering has finished.
  */
 export function deferRender(render, options = {}) {
   const delay = options.delay != null ? options.delay : TRANSITION_MS
-  const label = options.label != null ? options.label : 'Загрузка'
+  const label = options.label != null ? options.label : t('loading')
   const widgets = []
 
   // Opaque black background so the deferred content never composites over the
