@@ -99,6 +99,8 @@ const DICT = {
     language_auto: 'Авто',
     language_name_ru: 'Русский',
     language_name_en: 'English',
+    language_detected: 'Определено: {tag}',
+    language_no_tag: 'Определено: не удалось',
     transport_types_title: 'Типы транспорта',
     all: 'Все',
     transport_types_desc:
@@ -176,6 +178,8 @@ const DICT = {
     language_auto: 'Auto',
     language_name_ru: 'Русский',
     language_name_en: 'English',
+    language_detected: 'Detected: {tag}',
+    language_no_tag: 'Detected: unknown',
     transport_types_title: 'Transport types',
     all: 'All',
     transport_types_desc:

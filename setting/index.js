@@ -98,6 +98,8 @@ AppSettingsPage({
     transportTypes: DEFAULT_TRANSPORT_TYPES.slice(),
     /** @type {'auto' | 'ru' | 'en'} Language preference chosen by the user */
     language: 'auto',
+    /** @type {string} Locale tag detected from the phone, shown next to "Auto" */
+    languageDetected: '',
   },
 
   build(props) {
@@ -689,9 +691,12 @@ AppSettingsPage({
     if (detectedTag && storedAuto !== detectedTag) {
       settingsStorage.setItem('languageAuto', detectedTag)
     }
+    this.state.languageDetected = detectedTag || storedAuto || ''
 
     const auto = normalizeLocale(storedAuto) || localeFromTag(detectedTag)
-    return setLocale(preference === 'auto' ? (auto || DEFAULT_LOCALE) : preference)
+    const locale = setLocale(preference === 'auto' ? (auto || DEFAULT_LOCALE) : preference)
+    console.log(`[i18n] preference=${preference} detected=${detectedTag || '-'} stored=${storedAuto || '-'} -> ${locale}`)
+    return locale
   },
 
   /**
@@ -875,6 +880,16 @@ AppSettingsPage({
             }, [Text({ style: { color: this.state.language === opt.value ? (isDark ? '#fff' : '#000') : THEME.btnText, fontSize: '13px', textAlign: 'center', display: 'block' } }, opt.label)])
           )
         ),
+        // In "Auto" mode show what was detected — otherwise it is impossible to
+        // tell why the app ends up in one language or the other.
+        this.state.language === 'auto'
+          ? Text(
+            { style: { color: isDark ? '#999' : '#777', fontSize: '11px', marginTop: '6px', display: 'block' } },
+            this.state.languageDetected
+              ? t('language_detected', { tag: this.state.languageDetected })
+              : t('language_no_tag')
+          )
+          : undefined,
       ]),
 
       // Transport types to display on the watch

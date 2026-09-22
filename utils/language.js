@@ -23,23 +23,49 @@ import {
   setLocale,
 } from './i18n'
 import { loadSettings } from './storage'
+import { log as Logger } from '@zos/utils'
+
+const logger = Logger.getLogger('i18n')
 
 /**
- * Read the watch system language index.
- * `hmSetting.getLanguage()` is the documented `@zos/settings getLanguage()`
- * exposed as a global; it is guarded because the simulator/older runtimes may
- * not provide it (same pattern as utils/analytics.js).
- * @returns {any} numeric language index or null
+ * Read the raw watch system language.
+ * Uses the documented numeric index from `hmSetting.getLanguage()`
+ * (`@zos/settings getLanguage()` exposed as a global) and falls back to
+ * `hmSetting.getDeviceInfo().language`, which is the value the analytics module
+ * already reports (it may be a locale tag on some runtimes).
+ * @returns {any} number index, locale tag, or null when unavailable
  */
-export function readWatchLanguageCode() {
+export function readWatchLanguage() {
   try {
     if (typeof hmSetting !== 'undefined' && typeof hmSetting.getLanguage === 'function') {
-      return hmSetting.getLanguage()
+      const value = hmSetting.getLanguage()
+      if (value != null) return value
     }
   } catch (_e) {
-    // fall through
+    // fall through to getDeviceInfo
   }
+
+  try {
+    if (typeof hmSetting !== 'undefined' && typeof hmSetting.getDeviceInfo === 'function') {
+      const info = hmSetting.getDeviceInfo()
+      if (info && info.language) return info.language
+    }
+  } catch (_e) {
+    // nothing available
+  }
+
   return null
+}
+
+/**
+ * Map a raw watch language value to a shipped locale, accepting both the
+ * numeric index and a locale tag ('en-US').
+ * @param {any} value
+ * @returns {string | null}
+ */
+export function localeFromWatchLanguage(value) {
+  if (typeof value === 'string') return localeFromTag(value)
+  return localeFromLanguageCode(value)
 }
 
 /**
@@ -50,12 +76,26 @@ export function resolveWatchLocale() {
   const s = loadSettings() || {}
 
   const explicit = normalizeLocale(s.language)
-  if (explicit) return explicit
+  if (explicit) {
+    logger.log(`language: explicit choice '${explicit}'`)
+    return explicit
+  }
 
   const fromPhone = localeFromTag(s.languageAuto)
-  if (fromPhone) return fromPhone
+  if (fromPhone) {
+    logger.log(`language: phone locale '${s.languageAuto}' -> ${fromPhone}`)
+    return fromPhone
+  }
 
-  return localeFromLanguageCode(readWatchLanguageCode()) || DEFAULT_LOCALE
+  const watchValue = readWatchLanguage()
+  const fromWatch = localeFromWatchLanguage(watchValue)
+  if (fromWatch) {
+    logger.log(`language: watch language ${JSON.stringify(watchValue)} -> ${fromWatch}`)
+    return fromWatch
+  }
+
+  logger.log('language: nothing detected, falling back to ' + DEFAULT_LOCALE)
+  return DEFAULT_LOCALE
 }
 
 /**

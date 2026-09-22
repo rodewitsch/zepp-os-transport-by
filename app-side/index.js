@@ -43,6 +43,37 @@ function readEnabledTransportTypes() {
   }
 }
 
+/**
+ * Safe read of a settingsStorage value (the Settings App writes plain strings).
+ * @param {string} key
+ * @returns {string} '' when unset or unreadable
+ */
+function readSetting(key) {
+  try {
+    const raw = settings.settingsStorage.getItem(key)
+    return raw == null ? '' : String(raw)
+  } catch (_e) {
+    return ''
+  }
+}
+
+/**
+ * Locale tag of the phone hosting this side service (the Zepp app). Used as a
+ * fallback when the Settings App has not stored one yet — Zepp OS exposes no
+ * account/country API, so the phone locale is the closest proxy.
+ * @returns {string} '' when the runtime does not expose navigator
+ */
+function detectPhoneLocaleTag() {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.language) {
+      return String(navigator.language)
+    }
+  } catch (_e) {
+    // no navigator in this runtime
+  }
+  return ''
+}
+
 // ── Google Analytics 4 (Measurement Protocol) ──
 // The device app has no network access on real watches, so analytics
 // payloads built on the watch are relayed here and POSTed to GA4.
@@ -622,7 +653,8 @@ AppSideService(
             // Interface language chosen on the phone (and the locale detected
             // from the phone itself) — the watch resolves the effective one.
             const language = readSetting('language') || 'auto'
-            const languageAuto = readSetting('languageAuto') || ''
+            const languageAuto = readSetting('languageAuto') || detectPhoneLocaleTag()
+            console.log(`GET_FAVORITES -> language=${language} languageAuto=${languageAuto} favorites=${favorites.length}`)
             res(null, { favorites, refreshInterval, analyticsEnabled, transportTypes: readEnabledTransportTypes(), language, languageAuto })
           } catch (e) {
             res(null, { favorites: [], refreshInterval: 30, transportTypes: DEFAULT_TRANSPORT_TYPES.slice() })
