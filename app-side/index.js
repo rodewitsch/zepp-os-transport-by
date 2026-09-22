@@ -643,22 +643,47 @@ AppSideService(
           res(null, data)
 
         } else if (req.method === 'GET_FAVORITES') {
-          // Return favorites from settingsStorage (set by Settings App)
+          // Return favourites from settingsStorage (set by the Settings App).
+          //
+          // IMPORTANT: never answer with a plain empty list when the read
+          // failed. The watch mirrors its own list back after a successful
+          // sync, so a degraded answer (`favorites: []`) would delete the
+          // stops stored on the phone. `favoritesOk` states that explicitly.
+          let favorites = null
           try {
             const raw = settings.settingsStorage.getItem('favorites')
-            const favorites = (raw ? JSON.parse(raw) : []).map(compactStopForBridge)
-            const refreshInterval = parseInt(settings.settingsStorage.getItem('refreshInterval') || '30', 10) || 30
-            const aeRaw = settings.settingsStorage.getItem('analyticsEnabled')
-            const analyticsEnabled = aeRaw === null ? true : aeRaw === 'true'
-            // Interface language chosen on the phone (and the locale detected
-            // from the phone itself) — the watch resolves the effective one.
-            const language = readSetting('language') || 'auto'
-            const languageAuto = readSetting('languageAuto') || detectPhoneLocaleTag()
-            console.log(`GET_FAVORITES -> language=${language} languageAuto=${languageAuto} favorites=${favorites.length}`)
-            res(null, { favorites, refreshInterval, analyticsEnabled, transportTypes: readEnabledTransportTypes(), language, languageAuto })
+            const parsed = raw ? JSON.parse(raw) : []
+            favorites = (Array.isArray(parsed) ? parsed : []).map((stop) => {
+              try {
+                return compactStopForBridge(stop)
+              } catch (e) {
+                // One malformed stop must not fail the whole sync.
+                console.error('compactStopForBridge failed, sending raw stop:', e)
+                return stop
+              }
+            })
           } catch (e) {
-            res(null, { favorites: [], refreshInterval: 30, transportTypes: DEFAULT_TRANSPORT_TYPES.slice() })
+            console.error('GET_FAVORITES: cannot read favourites:', e)
           }
+
+          const refreshInterval = parseInt(readSetting('refreshInterval') || '30', 10) || 30
+          const aeRaw = readSetting('analyticsEnabled')
+          const analyticsEnabled = aeRaw === '' ? true : aeRaw === 'true'
+          // Interface language chosen on the phone (and the locale detected
+          // from the phone itself) — the watch resolves the effective one.
+          const language = readSetting('language') || 'auto'
+          const languageAuto = readSetting('languageAuto') || detectPhoneLocaleTag()
+          const favoritesOk = favorites !== null
+          console.log(`GET_FAVORITES -> language=${language} languageAuto=${languageAuto} favorites=${favorites ? favorites.length : 0} ok=${favoritesOk}`)
+          res(null, {
+            favorites: favorites || [],
+            favoritesOk,
+            refreshInterval,
+            analyticsEnabled,
+            transportTypes: readEnabledTransportTypes(),
+            language,
+            languageAuto,
+          })
 
         } else if (req.method === 'SAVE_FAVORITES') {
           // Device → settingsStorage sync (so Settings App sees device changes)

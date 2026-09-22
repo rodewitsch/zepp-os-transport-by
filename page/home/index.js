@@ -144,7 +144,14 @@ Page(
             }
           }
 
-          const remoteFavs = /** @type {import('../../utils/storage').Stop[]} */ (data && data.favorites ? data.favorites : [])
+          const remoteFavs = /** @type {import('../../utils/storage').Stop[]} */ (data && Array.isArray(data.favorites) ? data.favorites : [])
+          // A trustworthy answer means the phone's list really arrived. When the
+          // side service degrades (`favoritesOk: false`) the watch must NOT
+          // mirror its own list back — that deletes the stops stored on the phone.
+          const syncOk = !!(data && Array.isArray(data.favorites) && data.favoritesOk !== false)
+          // Stops that exist only on the watch (added on the device).
+          let hasWatchOnly = false
+
           if (remoteFavs.length > 0) {
             const localFavs = loadFavorites()
             let changed = false
@@ -184,6 +191,7 @@ Page(
               const lid = String(lf.StopId || '')
               if (lid && !mergedIds.has(lid)) {
                 merged.push(lf)
+                hasWatchOnly = true
               }
             })
 
@@ -204,11 +212,21 @@ Page(
             // types anyway, so don't fight the page transition.
             this.renderPage()
           }
-          // Push local favorites to settingsStorage so Settings App is in sync
-          this.request({
-            method: 'SAVE_FAVORITES',
-            params: { favorites: loadFavorites() },
-          }).catch(() => { })
+          // Mirror the watch list to settingsStorage so the Settings App sees
+          // stops added on the device. Only after a trustworthy sync, only when
+          // the phone is missing something, and never an empty list over a
+          // non-empty phone list.
+          if (syncOk) {
+            const mirror = loadFavorites()
+            if (mirror.length > 0 && (remoteFavs.length === 0 || hasWatchOnly)) {
+              this.request({
+                method: 'SAVE_FAVORITES',
+                params: { favorites: mirror },
+              }).catch(() => { })
+            }
+          } else {
+            logger.log('Favorites sync degraded — skipping the phone mirror')
+          }
         })
         .catch((err) => {
           logger.log('Favorites sync failed (offline?):', err)
