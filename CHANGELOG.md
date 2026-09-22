@@ -9,6 +9,11 @@ All notable changes to this project will be documented in this file. See [standa
 
 * **i18n:** add English localization with automatic language detection ([e094b2a](https://github.com/rodewitsch/zepp-os-transport-by/commit/e094b2a50575a3cfba096d89686ce0b1a420d2d9))
 
+
+### Bug Fixes
+
+* **i18n:** define the missing readSetting helper in the side service ([e42d9cc](https://github.com/rodewitsch/zepp-os-transport-by/commit/e42d9cc81970b6b74f7a2dd9aad9d843f0fe8794))
+
 ## [1.8.0](https://github.com/rodewitsch/zepp-os-transport-by/compare/v1.7.0...v1.8.0) (2026-09-15)
 
 
