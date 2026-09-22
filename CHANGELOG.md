@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.9.0](https://github.com/rodewitsch/zepp-os-transport-by/compare/v1.8.0...v1.9.0) (2026-09-22)
+
+
+### Features
+
+* **i18n:** add English localization with automatic language detection ([e094b2a](https://github.com/rodewitsch/zepp-os-transport-by/commit/e094b2a50575a3cfba096d89686ce0b1a420d2d9))
+
 ## [1.8.0](https://github.com/rodewitsch/zepp-os-transport-by/compare/v1.7.0...v1.8.0) (2026-09-15)
 
 
