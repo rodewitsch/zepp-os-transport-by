@@ -275,11 +275,13 @@ async function getStopRoutesCached(stopId) {
       Types: ALL_TRANSPORT_TYPES,
     })
 
-    const allItems = Array.isArray(routesRaw) ? routesRaw : []
+    // Single-route stops come back as one bare JSON object (the endpoint is
+    // NDJSON, so JSON.parse() succeeds on a one-line body) — normalise first.
+    const allItems = toArray(routesRaw)
     const seen = new Set()
     const items = []
     for (const item of allItems) {
-      const r = item.result || item
+      const r = item && item.result ? item.result : item
       if (!r || !r.Number) continue
       const num = String(r.Number)
       if (seen.has(num)) continue
@@ -329,6 +331,28 @@ function ndjsonToJson(ndjsonString) {
   }).filter(item => item !== null);
 
   return jsonArray;
+}
+
+/**
+ * The transport API answers NDJSON, so a one-item response is a bare JSON
+ * object (fetchJson parses it as JSON, not as an array). Turn such a value
+ * into an array so `.map()`/`.length` work again.
+ * @param {any} value
+ * @returns {any[]}
+ */
+function toArray(value) {
+  if (Array.isArray(value)) return value
+  if (value == null) return []
+  if (typeof value === 'string') {
+    const s = value.trim()
+    if (!s) return []
+    try {
+      return toArray(JSON.parse(s))
+    } catch (_e) {
+      return ndjsonToJson(s)
+    }
+  }
+  return [value]
 }
 
 
@@ -492,27 +516,25 @@ function normalizeArrivals(raw, stopId) {
       .trim()
   }
 
-  // Handle case where fetchJson returned a raw string (e.g. NDJSON that bypassed the parser).
-  if (typeof raw === 'string' && raw.length > 0) {
-    try {
-      raw = ndjsonToJson(raw)
-    } catch (e) {
-      console.log('Error parsing NDJSON arrivals:', e)
-      return { stopId, arrivals: [] }
-    }
+  // A one-arrival board is a single JSON object, not an array — normalise it.
+  // A raw string (NDJSON that bypassed fetchJson) is parsed too.
+  const list = toArray(raw)
+
+  const arrivals = []
+  for (const entry of list) {
+    // Boards may wrap each item in `result`; tolerate items without one.
+    const r = entry && entry.result ? entry.result : entry
+    if (!r) continue
+    const infoM = Array.isArray(r.InfoM) ? r.InfoM : []
+    if (infoM.length === 0 || infoM[0] == null) continue
+    const route = normalizeArrivalText(r.Number)
+    const minutes = Number(infoM[0])
+    const direction = normalizeArrivalText(r.EndStop)
+    if (!route || isNaN(minutes) || minutes >= 60) continue
+    arrivals.push({ route, minutes, direction, type: r.Type })
   }
 
-  const arrivals = raw
-    .map((a) => {
-      return {
-        route: normalizeArrivalText(a.result.Number),
-        minutes: Number(a.result.InfoM[0]),
-        direction: normalizeArrivalText(a.result.EndStop),
-        type: a.result.Type,
-      }
-    })
-    .sort((a, b) => a.minutes - b.minutes)
-    .filter((a) => a.route && a.minutes != null && a.minutes < 60)
+  arrivals.sort((a, b) => a.minutes - b.minutes)
 
   console.log(`Normalized arrivals for stopId=${stopId}:`, arrivals)
   return { stopId, arrivals }
