@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.9.1](https://github.com/rodewitsch/zepp-os-transport-by/compare/v1.9.0...v1.9.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **app-side:** parse single-item NDJSON boards ([c8a5b5b](https://github.com/rodewitsch/zepp-os-transport-by/commit/c8a5b5b0f73952615a31f30e0b28512e76a72c59))
+
 ## [1.9.0](https://github.com/rodewitsch/zepp-os-transport-by/compare/v1.8.0...v1.9.0) (2026-09-22)
 
 
