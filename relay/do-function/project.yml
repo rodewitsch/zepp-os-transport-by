@@ -1,0 +1,16 @@
+# DigitalOcean Functions project (doctl serverless deploy .)
+#
+# Web-URL после деплоя:
+#   https://<host>/api/v1/web/<namespace>/transport-relay/relay
+# где <host> и <namespace> показывает `doctl serverless status`.
+
+packages:
+  - name: transport-relay
+    functions:
+      - name: relay
+        runtime: 'nodejs:18'
+        web: true
+        main: main
+        limits:
+          timeout: 15000
+          memory: 256

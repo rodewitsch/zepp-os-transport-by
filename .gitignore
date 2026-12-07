@@ -7,6 +7,8 @@ yarn-error.log*
 yarn.lock
 package-lock.json
 selenium-debug.log
+.deployed
+relay/do-function/.deployed
 .idea
 .vscode
 *.suo

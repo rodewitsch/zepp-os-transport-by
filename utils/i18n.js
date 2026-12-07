@@ -115,6 +115,11 @@ const DICT = {
     delete_body: '«{name}» будет удалена из избранных.',
     cancel: 'Отмена',
     delete: 'Удалить',
+    logs_title: 'Логи (диагностика)',
+    logs_show: 'Показать',
+    logs_hide: 'Скрыть',
+    logs_empty: 'Логов пока нет',
+    logs_clear: 'Очистить',
   },
 
   en: {
@@ -193,6 +198,11 @@ const DICT = {
     delete_body: '“{name}” will be removed from favourites.',
     cancel: 'Cancel',
     delete: 'Delete',
+    logs_title: 'Logs (diagnostics)',
+    logs_show: 'Show',
+    logs_hide: 'Hide',
+    logs_empty: 'No log entries yet',
+    logs_clear: 'Clear',
   },
 }
 

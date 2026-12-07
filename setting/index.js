@@ -100,6 +100,9 @@ AppSettingsPage({
     language: 'auto',
     /** @type {string} Locale tag detected from the phone, shown next to "Auto" */
     languageDetected: '',
+    /** @type {string[]} Rolling side-service log (newest first) for diagnostics */
+    debugLog: [],
+    logOpen: false,
   },
 
   build(props) {
@@ -417,6 +420,7 @@ AppSettingsPage({
               this.state.searchQuery = val;
               const query = this.state.searchQuery || ''
               if (query.trim().length >= 2) {
+                this.appendDebugLine(settingsStorage, 'SEARCH-REQ "' + query.trim().slice(0, 30) + '"')
                 settingsStorage.setItem('searching', 'true')
                 settingsStorage.setItem('searchResults', JSON.stringify([]))
                 settingsStorage.setItem(
@@ -667,6 +671,16 @@ AppSettingsPage({
     // Transport types to display on the watch; minibus stays off by default
     this.state.transportTypes = normalizeTransportTypes(s.getItem('transportTypes'))
 
+    // Side-service diagnostics: network errors and request outcomes.
+    try {
+      const dl = s.getItem('debugLog')
+      const parsed = dl ? JSON.parse(dl) : []
+      this.state.debugLog = Array.isArray(parsed) ? parsed.slice(0, 25) : []
+    } catch (_e) {
+      this.state.debugLog = []
+    }
+    this.state.logOpen = s.getItem('logOpen') === 'true'
+
     this.state.currentView = s.getItem('currentView') || 'stops'
   },
 
@@ -745,6 +759,117 @@ AppSettingsPage({
       setting: 'transport_types',
       setting_value: normalized.join(','),
     })
+  },
+
+  /**
+   * Append a line to the shared diagnostic log (same key the app-side writes).
+   * Lets us see that a request left the phone even when the service is dead.
+   * @param {any} settingsStorage
+   * @param {string} message
+   */
+  appendDebugLine(settingsStorage, message) {
+    try {
+      const now = new Date()
+      const pad = (n) => (n < 10 ? '0' + n : String(n))
+      const stamp = pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds())
+      let list = []
+      try {
+        const raw = settingsStorage.getItem('debugLog')
+        const parsed = raw ? JSON.parse(raw) : []
+        if (Array.isArray(parsed)) list = parsed
+      } catch (_e) {
+        list = []
+      }
+      list.unshift(stamp + ' phone ' + message)
+      if (list.length > 40) list.length = 40
+      settingsStorage.setItem('debugLog', JSON.stringify(list))
+      this.state.debugLog = list.slice(0, 25)
+    } catch (_e) {
+      // diagnostics must never break the Settings App
+    }
+  },
+
+  /**
+   * Diagnostics block: the rolling log written by the side service (network
+   * errors, HTTP statuses, retries) plus phone-side request markers.
+   * Rendered on the main screen and in Settings so it is easy to reach.
+   * @param {any} props
+   * @param {any} THEME
+   * @param {boolean} isDark
+   * @returns {any}
+   */
+  buildLogSection(props, THEME, isDark) {
+    const { settingsStorage } = props
+    const muted = isDark ? '#999' : '#777'
+    const logs = Array.isArray(this.state.debugLog) ? this.state.debugLog : []
+    return View(
+      {
+        style: {
+          display: 'flex',
+          flexDirection: 'column',
+          marginTop: '20px',
+          padding: '12px',
+          borderTop: '1px solid ' + THEME.border,
+        },
+      },
+      [
+        View({ style: { display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' } }, [
+          Text({ style: { color: THEME.text, fontSize: '15px' } }, t('logs_title')),
+          View({ style: { display: 'flex', flexDirection: 'row', gap: '6px' } }, [
+            View({
+              style: { background: THEME.btnBg, borderRadius: '16px', padding: '6px 14px', cursor: 'pointer' },
+              onClick: () => {
+                this.state.logOpen = !this.state.logOpen
+                settingsStorage.setItem('logOpen', this.state.logOpen ? 'true' : 'false')
+              },
+            }, [Text({ style: { color: THEME.btnText, fontSize: '13px' } }, this.state.logOpen ? t('logs_hide') : t('logs_show'))]),
+            this.state.logOpen
+              ? View({
+                style: { background: THEME.btnBg, borderRadius: '16px', padding: '6px 14px', cursor: 'pointer' },
+                onClick: () => {
+                  settingsStorage.setItem('debugLog', JSON.stringify([]))
+                  this.state.debugLog = []
+                },
+              }, [Text({ style: { color: THEME.btnText, fontSize: '13px' } }, t('logs_clear'))])
+              : undefined,
+          ]),
+        ]),
+        this.state.logOpen
+          ? (logs.length > 0
+            ? View(
+              {
+                style: {
+                  display: 'flex',
+                  flexDirection: 'column',
+                  marginTop: '8px',
+                  background: THEME.surface,
+                  borderRadius: '8px',
+                  padding: '8px',
+                },
+              },
+              logs.map((line) =>
+                Text(
+                  {
+                    style: {
+                      fontSize: '11px',
+                      color: muted,
+                      fontFamily: 'monospace',
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-all',
+                      display: 'block',
+                    },
+                  },
+                  String(line)
+                )
+              )
+            )
+            : Text(
+              { style: { color: muted, fontSize: '12px', fontStyle: 'italic', marginTop: '8px', display: 'block' } },
+              t('logs_empty')
+            ))
+          : undefined,
+      ]
+    )
   },
 
   buildSettingsView(props) {
@@ -943,6 +1068,10 @@ AppSettingsPage({
           )
           : undefined,
       ]),
+
+      // Diagnostics: rolling log written by the app-side service (network
+      // errors, HTTP statuses, retries).
+      this.buildLogSection(props, THEME, isDark),
     ])
   },
 })

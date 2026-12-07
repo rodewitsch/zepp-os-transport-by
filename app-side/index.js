@@ -58,6 +58,14 @@ function readSetting(key) {
 }
 
 /**
+ * Built-in relay (DigitalOcean Functions: namespace ZeppTransportBy).
+ * transport-by.app answers NDJSON and Zepp's side-service `fetch()` refuses to
+ * hand it back, so every request goes through this converter.
+ */
+const RELAY_URL =
+  'https://faas-fra1-afec6ce7.doserverless.co/api/v1/web/fn-6d0ac1ce-3192-4f24-a647-0fd06c1d8dd1/transport-relay/relay'
+
+/**
  * Locale tag of the phone hosting this side service (the Zepp app). Used as a
  * fallback when the Settings App has not stored one yet — Zepp OS exposes no
  * account/country API, so the phone locale is the closest proxy.
@@ -202,6 +210,60 @@ const ARRIVALS_TTL_MS = 10000 // scoreboard data is fresh enough for ~10s
 const SEARCH_TTL_MS = 30000 // repeated identical searches hit the cache
 const ROUTE_FETCH_LIMIT = 10 // fetch route details only for first N hits
 const ROUTE_CONCURRENCY = 4 // parallel GetStopRouts requests
+
+// ── Retries ──
+// The API answers 503 under bursts (one search fires up to 10 route lookups),
+// so a couple of short retries keep the watch from showing a load error.
+const FETCH_RETRIES = 2
+const RETRY_DELAY_MS = 500
+
+// ── On-device diagnostics ──
+// Neither the watch nor the phone Settings App has a readable console, so the
+// service keeps a short rolling log in settingsStorage. The Settings App shows
+// it under Settings → «Логи». debugLog() must never throw.
+const DEBUG_LOG_KEY = 'debugLog'
+const DEBUG_LOG_MAX = 40
+
+/** Endpoints whose response shape was already written to the log. */
+const loggedBodies = new Set()
+
+/** @param {number} n @returns {string} */
+function debugPad(n) {
+  return n < 10 ? '0' + n : String(n)
+}
+
+/**
+ * Append one line to the rolling diagnostic log (newest first).
+ * @param {string} message
+ */
+function debugLog(message) {
+  try {
+    const now = new Date()
+    const stamp =
+      debugPad(now.getHours()) + ':' + debugPad(now.getMinutes()) + ':' + debugPad(now.getSeconds())
+    let list = []
+    try {
+      const raw = settings.settingsStorage.getItem(DEBUG_LOG_KEY)
+      const parsed = raw ? JSON.parse(raw) : []
+      if (Array.isArray(parsed)) list = parsed
+    } catch (_e) {
+      list = []
+    }
+    list.unshift(stamp + ' ' + message)
+    if (list.length > DEBUG_LOG_MAX) list.length = DEBUG_LOG_MAX
+    settings.settingsStorage.setItem(DEBUG_LOG_KEY, JSON.stringify(list))
+  } catch (_e) {
+    // diagnostics must never break the service
+  }
+}
+
+/**
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 /** @type {Map<string, { ts: number, data: any }>} */
 const arrivalsCache = new Map()
@@ -356,7 +418,58 @@ function toArray(value) {
 }
 
 
-async function fetchJson(url, options = {}) {
+/**
+ * Turn whatever the runtime produced (raw text or an already parsed value)
+ * into a usable body. NDJSON text becomes an array of objects.
+ * @param {any} raw
+ * @returns {any}
+ */
+function parseResponseBody(raw) {
+  if (typeof raw !== 'string') return raw
+  try {
+    const s = raw.trim()
+    if (!s) return ''
+    if (isJSON(s)) return JSON.parse(s)
+    if (s.charAt(0) === '{' || s.charAt(0) === '[') {
+      // NDJSON: one JSON document per line.
+      const parsed = ndjsonToJson(s)
+      return parsed.length === 1 ? parsed[0] : parsed
+    }
+  } catch (_e) {
+    // fall through and hand back the raw text
+  }
+  return raw
+}
+
+/**
+ * The Zepp side-service `fetch()` rejects when it cannot JSON-parse the body
+ * (the transport API answers NDJSON). The rejection usually carries the raw
+ * payload as `data` — parse that instead of failing the whole request.
+ * @param {any} err
+ * @returns {any} parsed body, or undefined when nothing usable is attached
+ */
+function recoverBodyFromError(err) {
+  if (err == null) return undefined
+  if (typeof err === 'string') {
+    const parsed = parseResponseBody(err)
+    return parsed === err ? undefined : parsed
+  }
+  const candidates = [err.data, err.body, err.responseText, err.text]
+  if (err.response && typeof err.response === 'object') {
+    candidates.push(err.response.body, err.response.data)
+  }
+  for (const candidate of candidates) {
+    if (candidate == null) continue
+    if (typeof candidate === 'object') return candidate
+    if (typeof candidate === 'string' && candidate.trim()) {
+      const parsed = parseResponseBody(candidate)
+      if (parsed !== candidate) return parsed
+    }
+  }
+  return undefined
+}
+
+async function fetchOnce(url, options = {}) {
   const req = {
     url,
     method: options.method || 'GET',
@@ -373,41 +486,121 @@ async function fetchJson(url, options = {}) {
   const response = await withTimeout(fetch(req), REQUEST_TIMEOUT_MS)
   const status = response.status || response.statusCode || 200
 
-  // Read body only once; device runtimes can fail on multiple reads.
-  let rawBody = ''
+  // Depending on the model the runtime hands back the parsed body or a raw
+  // string (`res.body`); only fall back to text() when neither is present.
+  let raw = null
   try {
-    rawBody = await response.text()
+    if (response && response.body !== undefined && response.body !== null) {
+      raw = response.body
+    }
   } catch (_e) {
-    rawBody = ''
+    raw = null
   }
-
-  let body = rawBody
-  if (rawBody && isJSON(rawBody)) {
-    body = JSON.parse(rawBody)
-  } else if (rawBody && rawBody.includes('\n') && rawBody.trim().startsWith('{')) {
-    // If the response looks like NDJSON, try to parse it.
-    const parsed = ndjsonToJson(rawBody)
-    if (parsed.length > 0) {
-      body = parsed
+  if (raw === null || raw === undefined) {
+    try {
+      raw = await response.text()
+    } catch (_e) {
+      raw = ''
     }
   }
 
-  // status 0 means the connection failed at network level (Zepp OS convention).
-  if (status === 0 || status >= 400) {
-    const errMsg = typeof body === 'string' ? body.slice(0, 120) : `HTTP ${status}`
-    throw new Error(`HTTP ${status}: ${errMsg}`)
+  const body = parseResponseBody(raw)
+
+  // Log once per endpoint whether the runtime handed us text or a parsed body.
+  try {
+    const endpoint = String(url).replace(API_BASE, '')
+    if (!loggedBodies.has(endpoint)) {
+      loggedBodies.add(endpoint)
+      debugLog('BODY ' + endpoint + ' ' + (typeof raw === 'string' ? 'text' : 'json'))
+    }
+  } catch (_e) { }
+  return { status, body }
+}
+
+/**
+ * Fetch and parse a JSON/NDJSON response, retrying transient failures
+ * (network errors, 429 and 5xx) before giving up. Every failure is written to
+ * the diagnostic log so the phone Settings App can show what actually broke.
+ */
+async function fetchJson(url, options = {}) {
+  const endpoint = String(url).replace(API_BASE, '')
+  let lastError = null
+
+  for (let attempt = 0; attempt <= FETCH_RETRIES; attempt++) {
+    if (attempt > 0) {
+      debugLog('RETRY ' + attempt + '/' + FETCH_RETRIES + ' ' + endpoint)
+      await delay(RETRY_DELAY_MS * attempt)
+    }
+
+    let result
+    try {
+      result = await fetchOnce(url, options)
+    } catch (e) {
+      // The runtime can reject because it failed to JSON-parse the NDJSON body.
+      // It normally attaches the raw payload (`data`), so salvage it.
+      const recovered = recoverBodyFromError(e)
+      if (recovered !== undefined) {
+        debugLog('RECOVER ' + endpoint + ' (runtime could not parse NDJSON)')
+        return recovered
+      }
+      // Timeout or fetch() rejection (status 0 / network failure).
+      const msg = e && e.message ? e.message : String(e)
+      try {
+        const shape =
+          e && typeof e === 'object'
+            ? Object.keys(e).slice(0, 8).join(',') || '(no keys)'
+            : typeof e
+        debugLog('ERRKEYS ' + endpoint + ' [' + shape + '] ' + String(msg).slice(0, 80))
+      } catch (_e) { }
+      lastError = new Error(msg)
+      debugLog('FAIL ' + endpoint + ' ' + msg)
+      continue
+    }
+
+    const status = result.status
+    if (status !== 0 && status < 400) return result.body
+
+    const snippet =
+      typeof result.body === 'string' && result.body ? result.body.slice(0, 120) : 'HTTP ' + status
+    const errMsg = `HTTP ${status}: ${snippet}`
+    lastError = new Error(errMsg)
+    debugLog('FAIL ' + endpoint + ' ' + errMsg)
+
+    // Only transient problems are worth retrying.
+    const retryable = status === 0 || status === 429 || status >= 500
+    if (!retryable) break
   }
 
-  return body
+  throw lastError || new Error('Request failed')
 }
 
 async function postWithFallback(url, payload) {
   const body = JSON.stringify(payload)
+  const endpoint = String(url).replace(API_BASE + '/', '')
+
+  // Every request goes through the relay: it converts the API's NDJSON into a
+  // normal JSON array, which the Zepp runtime can hand back to us at all.
+  try {
+    const relayed = await fetchJson(RELAY_URL, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: endpoint, payload }),
+    })
+    const items = relayed && Array.isArray(relayed.items) ? relayed.items : []
+    if (items.length > 0) return items.length === 1 ? items[0] : items
+  } catch (e) {
+    debugLog('RELAY FAIL ' + endpoint + ' ' + (e && e.message ? e.message : String(e)))
+  }
+
+  // Direct call (works on runtime models that return the body as text).
+  // IMPORTANT: the API answers NDJSON (several JSON objects, one per line),
+  // which is NOT valid JSON. Zepp's `fetch()` auto-parses the response and
+  // rejects with "Unexpected non-whitespace character after JSON".
   const browserHeaders = {
-    Accept: 'application/json, text/plain, */*',
+    Accept: 'text/plain, */*',
     Origin: 'https://transport-by.app',
     Referer: 'https://transport-by.app/maps',
-    'Content-Type': 'application/json',
+    'Content-Type': 'text/plain;charset=UTF-8',
     'User-Agent':
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
   };
@@ -462,7 +655,9 @@ async function searchStops(query, lang) {
         stop.RoutesSummary = parts
         stop.Routes = items
       } catch (e) {
+        const msg = e && e.message ? e.message : String(e)
         console.log('GetStopRouts failed for', stop.StopId, e)
+        debugLog('ROUTES ' + stop.StopId + ': ' + msg)
         stop.RoutesSummary = []
         stop.Routes = []
       }
@@ -585,6 +780,12 @@ AppSideService(
       try {
         watchClientId = settings.settingsStorage.getItem(WATCH_CLIENT_ID_KEY) || ''
       } catch (_e) { }
+      let appVersion = ''
+      try {
+        const v = sideService.appInfo.app.version
+        appVersion = v && v.name ? v.name : String(v || '')
+      } catch (_e) { }
+      debugLog('BOOT side-service ' + appVersion)
       flushSettingsAnalytics()
 
       settings.settingsStorage.addListener('change', async ({ key, newValue }) => {
@@ -601,6 +802,7 @@ AppSideService(
             settings.settingsStorage.setItem('searchResults', JSON.stringify(stops))
           } catch (e) {
             console.log('Settings search error:', e)
+            debugLog('ERR SEARCH-REQ: ' + (e && e.message ? e.message : String(e)))
             settings.settingsStorage.setItem('searchResults', JSON.stringify([]))
           } finally {
             settings.settingsStorage.setItem('searching', 'false')
@@ -623,6 +825,7 @@ AppSideService(
             }
           } catch (e) {
             console.log('Route summary fetch error:', e)
+            debugLog('ERR ROUTES-REQ: ' + (e && e.message ? e.message : String(e)))
           }
         }
 
@@ -730,6 +933,7 @@ AppSideService(
         // Diagnostics stay in the log; the watch localizes `errorCode` itself.
         const message = err && err.message ? err.message : String(err)
         console.error(`side:${req && req.method ? req.method : 'UNKNOWN'}: ${message}`)
+        debugLog('ERR ' + (req && req.method ? req.method : 'UNKNOWN') + ': ' + message)
         res(null, { errorCode: 'service', error: message })
       }
     },
